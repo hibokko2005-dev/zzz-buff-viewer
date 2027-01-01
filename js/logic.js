@@ -150,8 +150,20 @@ window.ZZZLogic = (function () {
   }
 
 
+
+  function memberSkillLevel(member) {
+    const has = key => Object.hasOwn(member, key);
+    const rank = has("mindscape") ? member.mindscape : 0;
+    if (!Number.isInteger(rank) || rank < 0 || rank > 6) return null;
+    const mode = has("skillLevelMode") ? member.skillLevelMode : (has("skillLevel") ? "manual" : "auto");
+    if (mode === "auto" && !has("skillLevel")) return rank >= 5 ? 16 : rank >= 3 ? 14 : 12;
+    const level = member.skillLevel;
+    return mode === "manual" && has("skillLevel") && Number.isInteger(level) &&
+      level >= 1 && level <= 16 ? level : null;
+  }
+
   function wantedLevelFor(levelType, ctx) {
-    if (levelType === "skill_level") return ctx.skillLevel != null ? ctx.skillLevel : null;
+    if (levelType === "skill_level") return Number.isInteger(ctx.skillLevel) && ctx.skillLevel >= 1 && ctx.skillLevel <= 16 ? ctx.skillLevel : null;
     if (levelType === "core_skill") return ctx.coreSkill != null ? ctx.coreSkill : null;
     if (levelType === "w_engine_refinement") return "W" + (ctx.refinement || 1);
 
@@ -1135,7 +1147,7 @@ window.ZZZLogic = (function () {
 
     function resolveCtx(member, e, ownerIndex, resolution) {
       return {
-        refinement: member.refinement, skillLevel: member.skillLevel,
+        refinement: member.refinement, skillLevel: memberSkillLevel(member),
         coreSkill: member.coreSkill, potentialStage: member.potentialStage,
         agentLevel: member.agentLevel,
         openingStats: extras && extras.openingStats && extras.openingStats[ownerIndex],
@@ -2508,7 +2520,7 @@ window.ZZZLogic = (function () {
       var e = it.effect;
       if (extras.omitEffect?.(e) || (extras.omitSilverStar && isSilverStarEffect(e.effect_id))) return;
       var m = party[it.memberIndex] || {};
-      var ctx = { refinement: m.refinement, skillLevel: m.skillLevel, coreSkill: m.coreSkill,
+      var ctx = { refinement: m.refinement, skillLevel: memberSkillLevel(m), coreSkill: m.coreSkill,
                   potentialStage: m.potentialStage, agentLevel: m.agentLevel,
                   openingStats: extras.openingStats && extras.openingStats[it.memberIndex],
                   sourceIndex: it.memberIndex, stateHolders: extras.combatConditions?.stateHolders,
@@ -3568,6 +3580,7 @@ window.ZZZLogic = (function () {
     abilityKey: abilityKey, findAbility: findAbility, evaluateAbility: evaluateAbility,
     validateManualReferenceValue: validateManualReferenceValue,
     pickLeveledValue: pickLeveledValue, pickParameterValue: pickParameterValue,
+    memberSkillLevel: memberSkillLevel,
     resolveExactValue: resolveExactValue,
     resolveDisplayValue: resolveDisplayValue,
     partyCountFor: partyCountFor,
