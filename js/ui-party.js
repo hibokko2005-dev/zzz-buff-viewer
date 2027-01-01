@@ -1155,14 +1155,11 @@ window.ZZZParty = (function () {
 
   var potentialEvidence = {
     "LY-04": ["衝撃力", "5 / 7.5 / 10 / 12.5 / 15%", "本人が挟撃中・控え状態で通常攻撃／ダッシュ攻撃／回避反撃を行う時"],
-    "HR-10": ["攻撃力", "4 / 6 / 8 / 10 / 12%", "本人の強化特殊・連携・終結発動後。12秒、再発動で時間更新"],
-    "HR-11": ["電気属性ダメージ耐性無視", "5 / 7.5 / 10 / 12.5 / 15%", "本人の飛天の弦・斬／追雷のみ。強化特殊・連携・終結発動後12秒、再発動で時間更新"],
-    "GR-4": ["電気属性与ダメージ", "10 / 15 / 20 / 25 / 30%", "本人が電力を消費して電力強化を得た時。25秒、再発動で時間更新"]
   };
 
   function potentialEvidenceRows(party, entries) {
     return entries.filter(function (entry) {
-      return potentialEvidence[entry.effect_id] && party[entry.memberIndex]?.potential === "released";
+      return entry.effect_id === "LY-04" && potentialEvidence[entry.effect_id] && party[entry.memberIndex]?.potential === "released";
     }).map(function (entry) {
       var effect = potentialEvidence[entry.effect_id];
       var member = party[entry.memberIndex];
@@ -1520,6 +1517,7 @@ window.ZZZParty = (function () {
         attackSelections.set(section.title, current);
       });
       details.addEventListener("change", function () {
+        window.ZZZReference.reset(state().party);
         var choice = Number(details.querySelector("[data-attack-choice]").value);
         var element = details.querySelector("[data-attack-element]");
         var attack = attackOptions(section.title, section.mindscape)[choice];
@@ -1641,12 +1639,13 @@ window.ZZZParty = (function () {
       var view = L.buildBuffView(DS.getDB(), s.party, s.instances, Object.assign({}, opts, {
         omitSilverStar: true,
 
-        omitEffect: function (effect) { return Object.hasOwn(potentialEvidence, effect.effect_id); }
+        omitEffect: function (effect) { return Object.hasOwn(potentialEvidence, effect.effect_id) || ["HR-10","HR-11","GR-4"].includes(effect.effect_id); }
       }));
       text += "\n\n" + L.buildCopyText(view, s.party, {
         detail: true, equipmentLabel: equipmentLabel, ownerLabel: rowOwnerLabel
       });
     }
+    if (detail) text += window.ZZZReference.appendix();
     var label = detail ? "詳細コピー" : "簡易コピー";
     function done() { window.ZZZApp.showNotice("バフ一覧を" + label + "でコピーしました。"); }
     function fallback() {
@@ -1688,6 +1687,7 @@ window.ZZZParty = (function () {
     var conditionDefs = L.extractConditionDefs(db, state().party);
     renderConditionPanel(instances, conditionDefs);
     renderPartyEffects();
+    window.ZZZReference.reset(state().party);
   }
 
 
