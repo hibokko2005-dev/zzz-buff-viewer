@@ -266,6 +266,7 @@ window.ZZZParty = (function () {
 
 
   function renderConditionPanel(instances, conditionDefs) {
+    instances = instances.filter(function (it) { return !L.hrEvidence(it.effect.effect_id); });
     var wrap = document.getElementById("condition-panel");
     var s = state();
     var html = '<h3>戦闘条件設定</h3>';
@@ -636,6 +637,7 @@ window.ZZZParty = (function () {
 
   function bindConditionPanel(instances) {
     var s = state();
+    instances = instances.filter(function (it) { return !L.hrEvidence(it.effect.effect_id); });
     var wrap = document.getElementById("condition-panel");
     wrap.querySelectorAll("[data-stack-for]").forEach(function (el) {
       el.addEventListener("change", function () {
@@ -1021,6 +1023,14 @@ window.ZZZParty = (function () {
     });
     var attacks = Array.from(options.values());
     var party = state().party;
+    if (agent === "悠真") {
+      var slot = party.findIndex(function (m) { return m.agent === agent; });
+      if (slot >= 0 && party.filter(function (m) { return m.agent === agent; }).length === 1) {
+        L.hrOutputs.forEach(function (output) {
+          attacks.push(Object.assign({ ownerSlot: slot }, output));
+        });
+      }
+    }
     if (party.some(function (member) { return member.agent === agent; }) &&
         party.some(function (member) { return member.agent === "0号・アンビー"; })) {
       attacks.push({ type: "追加攻撃", name: "銀星の適用確認", label: "追加攻撃（銀星の適用確認）", silverStarCheck: true });
@@ -1029,12 +1039,31 @@ window.ZZZParty = (function () {
   }
 
   function attackKey(attack) {
+    if (attack.outputKey) return attack.outputKey;
     return [attack.type, attack.name, attack.variant || ""].join(":");
+  }
+
+  function invalidateHrSelection() {
+    var current = attackSelections.get("悠真");
+    if (L.hrOutputs.some(function (output) { return output.outputKey === current?.key; })) {
+      attackSelections.set("悠真", { key:"unselected", open:current.open });
+    }
   }
 
   function selectionFor(agent) {
     var saved = state().damageSelections[agent];
     var current = attackSelections.get(agent);
+    if (agent === "悠真") {
+      var member = state().party.find(function (m) { return m.agent === agent; });
+      if (L.hrOutputs.some(function (o) { return o.outputKey === saved?.key; })) saved = null;
+      if (current?.member && (current.member !== member || current.stage !== member?.potentialStage ||
+          current.awakening !== member?.potential)) {
+        invalidateHrSelection();
+        current = attackSelections.get(agent);
+      } else if (current?.member) {
+        return current;
+      }
+    }
     return typeof saved?.key === "string" && !/^(混沌|狂咲|乱流|耀変|極性混沌|透徹|鋭撃|暴傷):/.test(saved.key)
       ? { key: saved.key, element: saved.element || "", open: current?.open,
           silverStar: saved.key === L.SILVER_STAR_ATTACK_KEY && typeof saved.silverStar === "boolean"
@@ -1064,7 +1093,8 @@ window.ZZZParty = (function () {
       { element: attack.element || element },
       attack.silverStarCheck ? { silverStar: silverStar,
         silverStarSourceActive: state().party[state().combatConditions?.activeMember]?.agent === "0号・アンビー" } : {}),
-      { allStats: true });
+      { allStats: true, hr: { slot: section.slot, agent: section.title,
+        potential: section.potential, potentialStage: section.potentialStage } });
     if (!attack.anomaly) {
       result.pending = result.pending.filter(function (item) {
         var scope = section.attackSources.get(item.instanceId)?.scope;
@@ -1075,24 +1105,50 @@ window.ZZZParty = (function () {
     return result;
   }
 
+  function attackTerm(section, attack, item) {
+    var term = section.attackSources.get(item.instanceId);
+    if (!attack.outputKey || item.effect_id !== "HR-1") return term;
+    return Object.assign({}, term, {scope:attack.name, name:"払暁の会心率（覚醒範囲）", trigger:attack.event});
+  }
+
+  function hrNotice(section, attack) {
+    if (!attack.outputKey) return "";
+    var ordinary = attack.outputKey === "REL21395382/1201/zanshin";
+    var comparison = "以下の汎用補正は仮定比較用で、実際に発生する出力への適用結果ではありません。";
+    if (section.potential === "not_released") return ordinary
+      ? "残心は未覚醒でも発生可能ですが、払暁の拡張対象外です。"
+      : "未覚醒のため" + attack.name + "の発生条件は不成立です。払暁の拡張対象外です。" + comparison;
+    if (section.potential !== "released" || ![1,2,3,4,5,6].includes(section.potentialStage))
+      return ordinary ? "残心は未覚醒でも発生可能です。覚醒段階が不明のため払暁の拡張を保留します。"
+        : "覚醒段階が不明のため、" + attack.name + "の発生条件の成立と払暁の拡張可否はともに不明です。" + comparison;
+    return "選択条件を仮定。実発生は未確認。才覚の参照時点が不明のため会心ダメージの拡張は保留。";
+  }
+
   function renderAttackRows(section, attack, element, silverStar, automaticResult) {
     var result = automaticResult || attackResult(section, attack, element, silverStar);
     var html = result.groups.map(function (group) {
+      if (group.items.length === 1 && group.items[0].effect_id === "HR-1") {
+        return '<div class="buff-row" data-calculation-category="crit_rate"><span class="buff-stat">会心率</span>' +
+          '<strong class="buff-amount">' + esc(L.formatBuffAmount(group.total, group.unit)) +
+          '</strong><span data-contribution="' + esc(group.items[0].instanceId) + '">悠真・払暁</span></div>';
+      }
       return '<div class="buff-row" data-calculation-category="' + esc(group.category) +
         '"><span class="buff-stat">' + esc(group.label + (group.separate ? "（個別）" : "")) +
         '</span><strong class="buff-amount">' + esc(L.formatBuffAmount(group.total, group.unit)) +
         '</strong>' + formulaHtml(group.items.map(function (item) {
-          return Object.assign({}, section.attackSources.get(item.instanceId), { value: item.value });
+          return Object.assign({}, attackTerm(section, attack, item), { value: item.value });
         }), true) + '</div>';
     }).join("");
     if (!html) html = '<p class="buff-none">適用を確認できるバフはありません。</p>';
+    if (attack.outputKey) html = '<p class="buff-scope" data-hr-notice>' + esc(hrNotice(section, attack)) + '</p>' + html;
     if (attack.silverStarCheck && silverStar === undefined) {
       html += '<p class="buff-scope">対象の銀星が未指定のため、銀星限定の補正は保留です。</p>';
     }
     if (attack.anomaly && !automaticResult) html = '<p class="buff-scope">明示された適用分を表示。元状態異常の蓄積者、会心・暴傷の成立は判定しません。</p>' + html;
     if (!automaticResult && result.pending.length) html += '<p class="buff-scope">適用保留：' +
       esc(result.pending.map(function (item) {
-        var term = section.attackSources.get(item.instanceId);
+        var term = attackTerm(section, attack, item);
+        if (item.effect_id === "HR-1") return "払暁の会心率（適用保留）";
         return term.name + " " + L.formatBuffAmount(term.value, term.unit) +
           (item.applicability?.reason ? "［" + item.applicability.reason + "］" : "") + "（" + term.label +
           "・" + (term.scope || "全般") + "）";
@@ -1261,7 +1317,16 @@ window.ZZZParty = (function () {
       }
       (store?.groups || []).forEach(function (group) {
 
-        if (/^(?:crit_rate(?:[:_]|$)|stat:会心率(?:[（(]|$))/.test(group.category || "")) return;
+        if (/^(?:crit_rate(?:[:_]|$)|stat:会心率(?:[（(]|$))/.test(group.category || "")) {
+          if (title === "悠真" && group.category === "crit_rate") {
+            group.items.forEach(function (item) {
+              if (item.effect_id !== "HR-1" || item.instanceId !== recipient + ":HR-1" || !item.counted) return;
+              attackGroups.push(Object.assign({}, group, {items:[item], total:item.value}));
+              attackSources.set(item.instanceId, contribution(item, byInstance.get(item.instanceId), party, group.scope, recipient));
+            });
+          }
+          return;
+        }
         var groupType = survivalStat(group.category, "", recipient);
         if (groupType === "survival" || (groupType && !references.get(recipient)?.has(groupType))) return;
         var shown = group.items.filter(function (item) {
@@ -1314,7 +1379,7 @@ window.ZZZParty = (function () {
       var fiony = byInstance.get(i + ":F-9");
       var yaobian = byInstance.get(i + ":RM-8");
       return Object.assign(section(m.agent || "未選択", res.members[i], i, "メンバー " + (i + 1) + "の汎用バフ"),
-        { mindscape: m.mindscape, potential: m.potential, potentialStage: m.potentialStage,
+        { slot: i, mindscape: m.mindscape, potential: m.potential, potentialStage: m.potentialStage,
           velinaAbility: m.agent === velina ? ({ active: "成立", inactive: "不成立", unknown: "未確定" })[ability] : null,
           fionyCrit: fiony && resolvedIndividual(fiony) ? {
             stat: "状態異常会心ダメージ（個別）", amount: "+40%",
@@ -1393,6 +1458,13 @@ window.ZZZParty = (function () {
       '件の内訳</summary><ul>' + rows.join("") + '</ul></details>';
   }
 
+  function hrNotes(party) {
+    if (!party.some(function (m) { return m.agent === "悠真"; })) return [];
+    return ["HR-P-CRIT", "HR-P-CRIT-DMG"].map(function (id) {
+      return "悠真・覚醒I〜VIの追雷・残心・残心・飛花 ／ " + id + " ／ " + L.hrEvidence(id);
+    });
+  }
+
   function reviewDetails(aggregation, totals, party) {
     var db = DS.getDB();
     var providers = party.flatMap(function (member, index) {
@@ -1425,6 +1497,7 @@ window.ZZZParty = (function () {
         " ／ コア " + core + (core === 7 ? "（既定値と同値）" : "（変更値）")) + "</li>";
     });
     var instances = aggregation.confirmed.filter(function (entry) {
+      if (L.hrEvidence(entry.effect_id)) return false;
       return entry.activationOrigin === "assumed" || entry.valueBasis === "max_assumed" ||
         entry.reference_stat || entry.stacks != null;
     }).map(function (entry) {
@@ -1437,7 +1510,7 @@ window.ZZZParty = (function () {
           (entry.reference_timing || "時点未確定") + "）" : "")) + "</li>";
     });
     return '<details class="phase5-details"><summary>集計前提・発生元点検</summary><p>発動設定・仮定の状態で集計します。</p><ul>' +
-      assumptionRows.concat(instances).join("") + '</ul><h4>発生元別の登録状況</h4><ul>' +
+      assumptionRows.concat(instances, hrNotes(party).map(function (note) { return "<li>" + esc(note) + "</li>"; })).join("") + '</ul><h4>発生元別の登録状況</h4><ul>' +
       bySource.join("") + '</ul><h4>公式原文監査との照合</h4><p>以下の個別照合を除く範囲は監査未実施です。</p><ul>' +
       rows.join("") + '</ul></details>';
   }
@@ -1512,11 +1585,13 @@ window.ZZZParty = (function () {
     panel.querySelectorAll("[data-attack-panel]").forEach(function (details) {
       var section = summary.sections[Number(details.dataset.attackPanel)];
       details.addEventListener("toggle", function () {
+        if (!panel.contains(details)) return;
         var current = selectionFor(section.title);
         current.open = details.open;
         attackSelections.set(section.title, current);
       });
       details.addEventListener("change", function () {
+        if (!panel.contains(details)) return;
         window.ZZZReference.reset(state().party);
         var choice = Number(details.querySelector("[data-attack-choice]").value);
         var element = details.querySelector("[data-attack-element]");
@@ -1524,7 +1599,14 @@ window.ZZZParty = (function () {
         if (!attack) return;
         var previous = selectionFor(section.title);
         var selectedElement = element.disabled ? previous?.element || "" : element.value;
-        attackSelections.set(section.title, { key: attackKey(attack), element: selectedElement, open: details.open, anomaly: attack.anomaly });
+        var selection = { key: attackKey(attack), element: selectedElement, open: details.open, anomaly: attack.anomaly };
+        if (attack.outputKey) {
+          selection.members = state().party.map(function (m) { return m.agent; });
+          selection.member = state().party[section.slot];
+          selection.awakening = section.potential;
+          selection.stage = section.potentialStage;
+        }
+        attackSelections.set(section.title, selection);
         var silverStarChoice = details.querySelector("[data-silver-star]");
         if (attack.silverStarCheck) {
           var saved = { key: attackKey(attack), element: selectedElement };
@@ -1532,7 +1614,7 @@ window.ZZZParty = (function () {
           if (silverStarChoice?.value === "false") saved.silverStar = false;
           state().damageSelections[section.title] = saved;
         } else if (attack.anomaly) state().damageSelections[section.title] = { key: attackKey(attack), element: selectedElement };
-        else delete state().damageSelections[section.title];
+        else if (!attack.outputKey) delete state().damageSelections[section.title];
         if (!!attack.silverStarCheck !== !!silverStarChoice) {
           update();
           document.querySelector('[data-attack-panel="' + details.dataset.attackPanel +
@@ -1590,11 +1672,16 @@ window.ZZZParty = (function () {
         var attack = entry.attack, result = entry.result;
         lines.push(section.title + " — " + (attack.label || attack.type + "：" + attack.name) +
           (attack.silverStarCheck ? " ／ 対象の銀星：" + silverStarLabel(selected.silverStar) : ""));
+        if (attack.outputKey) lines.push("  " + hrNotice(section, attack));
         result.groups.forEach(function (group) {
           lines.push("  " + group.label + (group.separate ? "（個別）" : "") + " " +
             L.formatBuffAmount(group.total, group.unit));
+          if (group.items.length === 1 && group.items[0].effect_id === "HR-1") {
+            lines.push("    悠真・払暁");
+            return;
+          }
           lines.push("    " + group.items.map(function (item) {
-            var term = section.attackSources.get(item.instanceId);
+            var term = attackTerm(section, attack, item);
             return L.formatBuffAmount(item.value, term.unit) + "（" + term.label + "・" +
               (SHORT_SCOPES.get(term.scope) || term.scope || "全般") + "）";
           }).join(" "));
@@ -1606,7 +1693,7 @@ window.ZZZParty = (function () {
         }
         if (entry.note) lines.push("  " + entry.note);
         if (!attack.anomaly && result.pending.length) lines.push("  適用保留：" + result.pending.map(function (item) {
-          return item.effect_name;
+          return item.effect_id === "HR-1" ? "払暁の会心率" : item.effect_name;
         }).join("、"));
       });
     });
@@ -1620,7 +1707,7 @@ window.ZZZParty = (function () {
     var res = L.aggregateStats(agg);
     var summary = normalSummary(agg, res, s.party);
     var ordinaryTotals = detail ? L.aggregateStats(Object.assign({}, agg, {
-      confirmed: agg.confirmed.filter(function (entry) { return !L.isSilverStarEffect(entry.effect_id); })
+      confirmed: agg.confirmed.filter(function (entry) { return !L.isSilverStarEffect(entry.effect_id) && !L.hrEvidence(entry.effect_id); })
     })) : null;
     var text = detail
       ? L.formatTotalsText(ordinaryTotals, s.party, { omitCategory: specialBuffKind }) + "\n\n" +
@@ -1639,13 +1726,17 @@ window.ZZZParty = (function () {
       var view = L.buildBuffView(DS.getDB(), s.party, s.instances, Object.assign({}, opts, {
         omitSilverStar: true,
 
-        omitEffect: function (effect) { return Object.hasOwn(potentialEvidence, effect.effect_id) || ["HR-10","HR-11","GR-4"].includes(effect.effect_id); }
+        omitEffect: function (effect) { return !!L.hrEvidence(effect.effect_id) || Object.hasOwn(potentialEvidence, effect.effect_id) || ["HR-10","HR-11","GR-4"].includes(effect.effect_id); }
       }));
       text += "\n\n" + L.buildCopyText(view, s.party, {
         detail: true, equipmentLabel: equipmentLabel, ownerLabel: rowOwnerLabel
       });
     }
-    if (detail) text += window.ZZZReference.appendix();
+    if (detail) {
+      var notes = hrNotes(s.party);
+      if (notes.length) text += "\n\n" + notes.join("\n");
+      text += window.ZZZReference.appendix();
+    }
     var label = detail ? "詳細コピー" : "簡易コピー";
     function done() { window.ZZZApp.showNotice("バフ一覧を" + label + "でコピーしました。"); }
     function fallback() {
@@ -1680,6 +1771,11 @@ window.ZZZParty = (function () {
   function render() {
     var db = DS.getDB();
     if (!db) return;
+    var current = attackSelections.get("悠真");
+    if (current?.member && (current.members.some(function (agent, i) {
+      return agent !== state().party[i]?.agent;
+    }) || current.member.potential !== current.awakening || current.member.potentialStage !== current.stage ||
+        !state().party.includes(current.member))) invalidateHrSelection();
     renderMemberEditors();
     renderPartyManager();
     var instances = L.resolveInstances(db, state().party, state().instances,
@@ -1840,5 +1936,5 @@ window.ZZZParty = (function () {
     });
   }
 
-  return { render: render, bind: bind };
+  return { render: render, bind: bind, invalidateHrSelection: invalidateHrSelection };
 })();

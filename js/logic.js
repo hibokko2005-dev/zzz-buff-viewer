@@ -3376,6 +3376,40 @@ window.ZZZLogic = (function () {
     return category === "rupture_crit_dmg" ? "rupture_crit" : "";
   }
 
+
+  var hrOutputs = Object.freeze([
+    ["thunder", "追雷", "電気追加ダメージ", "覚醒した飛天の弦・斬がブレイク中の敵に命中"],
+    ["zanshin", "残心", "終結スキル", "本人が残心を発動"],
+    ["flowers", "残心・飛花", "終結スキル", "覚醒した残心の後に独立して自動発生"]
+  ].map(function (row) {
+    return Object.freeze({
+      outputKey: "REL21395382/1201/" + row[0], revision: 21395382,
+      agent: "悠真", owner: "悠真", name: row[1], type: row[2], element: "電気",
+      event: row[3], label: row[1] + "（本人・電気／" + row[3] + "と仮定）"
+    });
+  }));
+
+  function hrEvidence(id) {
+    if (id === "HR-P-CRIT") return "会心率の範囲根拠。払暁（HR-1）への追加加算なし。";
+    if (id === "HR-P-CRIT-DMG") return "会心ダメージの資料上の範囲拡張。才覚の参照時点が未確定のため新規適用は保留。";
+    return "";
+  }
+
+  function hrExtension(attack, context, item) {
+    if (!context || !Number.isInteger(context.slot) || context.slot < 0 || context.slot > 2 ||
+        context.agent !== "悠真" || item.owner !== context.agent ||
+        item.instanceId !== context.slot + ":HR-1" || attack.ownerSlot !== context.slot) return null;
+    if (context.potential === "not_released") return false;
+    if (context.potential !== "released" || !Number.isInteger(context.potentialStage) ||
+        context.potentialStage < 1 || context.potentialStage > 6) return null;
+    var output = hrOutputs.find(function (o) { return o.outputKey === attack.outputKey; });
+    if (!output || attack.variant || attack.silverStarCheck || attack.anomaly ||
+        !["revision","agent","owner","type","element","name","event"].every(function (key) {
+          return attack[key] === output[key];
+        })) return null;
+    return true;
+  }
+
   function attackTotals(groups, attack, options) {
     var allStats = options?.allStats;
     var results = new Map();
@@ -3411,14 +3445,21 @@ window.ZZZLogic = (function () {
         category === "dmg_scoped" && group.unit === "ratio" &&
         attack.type === "通常攻撃" && attack.name === "血の誓約・鍛星 3段目連続斬撃" &&
         group.scope?.split("／").includes("通常攻撃:血の誓約・鍛星 3段目");
-      if (match === false && !clm5ThirdSlash) return;
+      var hrCandidate = group.category === "crit_rate" && group.scope === "ダッシュ攻撃：飛天の弦・斬" &&
+        (attack.outputKey != null || hrOutputs.some(function (o) { return o.name === attack.name; }));
+      if (match === false && !clm5ThirdSlash && !hrCandidate) return;
       group.items.forEach(function (item) {
         if (clm5ThirdSlash && item.effect_id !== "CLM-5") return;
         if (!(item.counted || (allStats && item.separate)) || seen.has(item.instanceId)) return;
         var decision = attack.anomaly ? anomalyApplicability(group, item, attack) : null;
         if (attack.anomaly && resistanceKind && !category.startsWith("res_ignore:") &&
             isGeneralBuffScope(group.scope)) decision = { status: "applicable" };
+        if (hrEvidence(item.effect_id)) return;
         var scopeMatch = clm5ThirdSlash ? true : match;
+        if (hrCandidate && item.effect_id === "HR-1") {
+          scopeMatch = hrExtension(attack, options?.hr, item);
+        }
+        if (item.effect_id === "HR-3" && attack.outputKey != null) return;
         if (!attack.anomaly && ["ZAM-2", "ZAM-7"].includes(item.effect_id)) {
           if (item.effect_id === "ZAM-7" && attack.silverStarSourceActive === false) return;
           scopeMatch = attack.type !== "追加攻撃" || attack.silverStar === false ? false :
@@ -3598,6 +3639,7 @@ window.ZZZLogic = (function () {
     buildAggregationInput: buildAggregationInput,
     abilityCoverage: abilityCoverage,
     summarizeAggregationByCategory: summarizeAggregationByCategory,
+    hrOutputs: hrOutputs, hrEvidence: hrEvidence,
     aggregateStats: aggregateStats, attackTotals: attackTotals, damageResistanceKind: damageResistanceKind, independentDamageBucket: independentDamageBucket,
     sourceCoverage: sourceCoverage, hasPotentialAbloom: hasPotentialAbloom, anomalyAttackOptions: anomalyAttackOptions, anomalyApplicability: anomalyApplicability, isGeneralBuffScope: isGeneralBuffScope, ATTACK_TYPES: ATTACK_TYPES,
     aggregationCategoryLabel: aggregationCategoryLabel,
