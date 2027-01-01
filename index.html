@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZZZ Combat Lab — バフ・デバフ管理</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="header-inner">
+    <h1>ZZZ Combat Lab <span class="header-sub">バフ・デバフ管理</span></h1>
+    <nav class="tabs">
+      <button type="button" class="tab tab-active" data-tab="party">編成設定</button>
+      <button type="button" class="tab" data-tab="catalog">効果カタログ</button>
+    </nav>
+  </div>
+</header>
+
+<main data-app-version="full-v83">
+  <p class="summary-line">非公式・非営利のファンツールです。ゲームの運営元とは関係ありません。各作品・名称等の権利は各権利者に帰属します。</p>
+  <p id="data-version" class="summary-line"></p>
+  <p id="load-status" class="load-status" role="status">データを読み込んでいます…</p>
+  <button type="button" class="btn" id="retry-load" hidden>DBの読み込みを再試行</button>
+
+  <!-- 編成タブ -->
+  <section id="panel-party" class="tab-panel">
+    <h2>編成設定</h2>
+    <p id="party-notice" class="party-notice" role="status" aria-live="polite"></p>
+    <div id="member-editors" class="member-grid"></div>
+
+    <section id="result-panel" aria-label="バフ・デバフ合計"></section>
+    <div class="buff-toolbar">
+      <button type="button" class="btn btn-small" id="copy-simple">合計をコピー</button>
+      <button type="button" class="btn btn-small" id="copy-detail">内訳もコピー</button>
+    </div>
+    <details class="party-manager">
+      <summary>編成の保存・読み込み</summary>
+      <div class="pm-row">
+        <input type="text" id="pm-name" placeholder="編成名を入力">
+        <button type="button" class="btn" id="pm-save">現在の編成を保存</button>
+        <select id="pm-list" aria-label="保存済みの編成"></select>
+        <button type="button" class="btn" id="pm-load">読み込み</button>
+        <button type="button" class="btn" id="pm-delete">削除</button>
+      </div>
+      <div class="pm-row">
+        <button type="button" class="btn" id="pm-export">JSONをエクスポート</button>
+        <label class="btn pm-import-label">JSONをインポート<input type="file" id="pm-import" accept="application/json,.json" hidden></label>
+      </div>
+    </details>
+
+    <details id="advanced-settings" class="phase5-details">
+      <summary>詳細設定</summary>
+      <div id="party-member-settings" class="member-grid"></div>
+      <div id="condition-panel" class="condition-panel"></div>
+      <button type="button" class="btn btn-small" id="reset-adjust">調整を初期設定に戻す</button>
+    </details>
+  </section>
+
+  <!-- カタログタブ -->
+  <section id="panel-catalog" class="tab-panel" hidden>
+    <h2>効果カタログ</h2>
+    <div class="catalog-controls">
+      <label class="fld"><span>対象の種別</span>
+        <select id="cat-type">
+          <option value="agent">エージェント</option>
+          <option value="w_engine">音動機</option>
+          <option value="disc">ドライバディスク</option>
+        </select></label>
+      <label class="fld"><span>対象</span><select id="cat-owner"></select></label>
+      <label class="fld"><span>フリーワード検索（効果名・対象ステータス・発生元・条件）</span>
+        <input type="text" id="cat-query" placeholder="検索語を入力"></label>
+      <label class="fld"><span>発生元の種類</span><select id="cat-source-type"></select></label>
+      <label class="fld"><span>音動機の改造段階（表示用）</span>
+        <select id="cat-refinement">
+          <option value="1">W1</option><option value="2">W2</option><option value="3">W3</option>
+          <option value="4">W4</option><option value="5">W5</option>
+        </select></label>
+      <label class="fld fld-check"><input type="checkbox" id="cat-show-excluded"> 除外効果（特殊ダメージ系）も表示</label>
+      <label class="fld fld-check"><input type="checkbox" id="cat-show-conditions"> 状態・リソース定義も表示</label>
+    </div>
+    <div id="cat-results"></div>
+    <details class="phase5-details">
+      <summary>戦闘補正から逆引き</summary>
+      <label class="fld"><span>戦闘補正区分</span><select id="cat-candidate-category"></select></label>
+      <div id="cat-candidates"></div>
+    </details>
+  </section>
+<details><summary>パリィ支援の出典（支援スキル欄）</summary><ul><li><a href="https://wiki.kanotype.net/ja/%E3%83%AD%E3%83%93%E3%83%B3(%E3%82%BC%E3%83%B3%E3%83%AC%E3%82%B9%E3%82%BE%E3%83%BC%E3%83%B3%E3%82%BC%E3%83%AD)" rel="noreferrer">カノウィキ「ロビン(ゼンレスゾーンゼロ)」</a></li><li><a href="https://wiki.kanotype.net/ja/%E3%82%B5%E3%83%B3%E3%83%96%E3%83%AA%E3%83%B3%E3%82%AC%E3%83%BC(%E3%82%BC%E3%83%B3%E3%83%AC%E3%82%B9%E3%82%BE%E3%83%BC%E3%83%B3%E3%82%BC%E3%83%AD)" rel="noreferrer">カノウィキ「サンブリンガー(ゼンレスゾーンゼロ)」</a></li><li><a href="https://wiki.kanotype.net/ja/%E3%82%BB%E3%83%B4%E3%82%A7%E3%83%AA%E3%82%A2%E3%83%B3%E3%83%BB%E3%83%AD%E3%83%BC%E3%82%A6%E3%82%A7%E3%83%AB(%E3%82%BC%E3%83%B3%E3%83%AC%E3%82%B9%E3%82%BE%E3%83%BC%E3%83%B3%E3%82%BC%E3%83%AD)" rel="noreferrer">カノウィキ「セヴェリアン・ローウェル(ゼンレスゾーンゼロ)」</a></li><li><a href="https://wiki.kanotype.net/ja/%E3%83%95%E3%82%A3%E3%82%AA%E3%83%8B%E3%83%BC%E3%83%BB%E3%83%AC%E3%83%95%E3%82%A1%E3%82%A8%E3%83%A9(%E3%82%BC%E3%83%B3%E3%83%AC%E3%82%B9%E3%82%BE%E3%83%BC%E3%83%B3%E3%82%BC%E3%83%AD)" rel="noreferrer">カノウィキ「フィオニー・レファエラ(ゼンレスゾーンゼロ)」</a></li></ul></details></main>
+
+<footer class="app-footer">
+  <p>本ツールは非公式ファンツールです。『ゼンレスゾーンゼロ』および関連する名称・データの権利は HoYoverse / miHoYo に帰属します。公式サイトではありません。</p>
+  <p>数値は調査データに基づきます。未確認の値は「未取得」「定性効果」等と明示し、不明な数値を 0 として表示することはありません。最終ダメージ計算等のシミュレーション機能は含まれません。</p>
+</footer>
+
+<datalist id="dl-agents"></datalist>
+<datalist id="dl-engines"></datalist>
+<datalist id="dl-discs"></datalist>
+<datalist id="dl-units">
+  <option value="ratio"></option><option value="Pt"></option>
+  <option value="秒"></option><option value="回"></option><option value="個"></option>
+</datalist>
+<datalist id="dl-scopes">
+  <option value="全般"></option><option value="通常攻撃"></option>
+  <option value="特殊スキル"></option><option value="強化特殊スキル"></option>
+  <option value="連携スキル"></option><option value="終結スキル"></option>
+  <option value="追加攻撃"></option><option value="ダッシュ攻撃"></option>
+  <option value="回避反撃"></option><option value="状態異常ダメージ"></option>
+</datalist>
+
+<script src="data/db.js"></script>
+<script src="js/data-store.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/ui-common.js"></script>
+<script src="js/ui-party.js"></script>
+<script src="js/ui-inputs.js"></script>
+<script src="js/ui-catalog.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
