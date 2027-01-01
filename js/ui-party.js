@@ -16,7 +16,7 @@ window.ZZZParty = (function () {
   function memberEffectsCtx(member) {
     return {
       refinement: member ? member.refinement : 1,
-      skillLevel: member ? member.skillLevel : 12,
+      skillLevel: member ? L.memberSkillLevel(member) : 12,
       coreSkill: member ? member.coreSkill : 7
     };
   }
@@ -141,9 +141,15 @@ window.ZZZParty = (function () {
       if (!m.agent) return;
       settingsHtml += '<details class="member-options" data-member-options="' + i +
         '"' + (opened.has(String(i)) ? ' open' : '') + '><summary>' + esc(m.agent) + 'のスキル・覚醒</summary>';
-      settingsHtml += '<label class="fld"><span>スキルレベル（1〜16）</span>' +
-        '<input type="number" min="1" max="16" value="' + m.skillLevel +
-        '" data-member="' + i + '" data-field="skillLevel"></label>';
+      const autoLevel = L.memberSkillLevel({ mindscape: m.mindscape });
+      settingsHtml += '<label class="fld"><span>スキルレベル</span>' +
+        '<select data-member="' + i + '" data-field="skillLevel">' +
+        '<option value="auto">自動（Lv.' + autoLevel + '）</option>' +
+        Array.from({ length: 16 }, function (_, index) {
+          const level = index + 1;
+          return '<option value="' + level + '"' + (m.skillLevel === level ? ' selected' : '') +
+            '>手動 Lv.' + level + '</option>';
+        }).join("") + '</select></label>';
       settingsHtml += '<label class="fld"><span>コアスキル段階（1〜7）</span>' +
         '<input type="number" min="1" max="7" value="' + m.coreSkill +
         '" data-member="' + i + '" data-field="coreSkill"></label>';
@@ -1417,8 +1423,8 @@ window.ZZZParty = (function () {
       return '<li>' + esc(entry.owner + " ／ " + entry.id + " ／ " + entry.status) + '</li>';
     });
     var assumptionRows = party.filter(function (member) { return !!member.agent; }).map(function (member) {
-      var skill = member.skillLevel ?? 12, core = member.coreSkill ?? 7;
-      return "<li>" + esc(member.agent + " ／ スキル " + skill + (skill === 12 ? "（既定値と同値）" : "（変更値）") +
+      var skill = L.memberSkillLevel(member), core = member.coreSkill ?? 7;
+      return "<li>" + esc(member.agent + " ／ スキル " + skill + (Object.hasOwn(member, "skillLevel") ? "（手動）" : "（自動）") +
         " ／ コア " + core + (core === 7 ? "（既定値と同値）" : "（変更値）")) + "</li>";
     });
     var instances = aggregation.confirmed.filter(function (entry) {
@@ -1626,7 +1632,7 @@ window.ZZZParty = (function () {
       return !!member.agent;
     }).map(function (member) {
       return member.agent + " M" + (member.mindscape || 0) + " ／ " +
-        (equipmentLabel(member) || "装備なし") + " ／ スキル" + (member.skillLevel ?? 12) +
+        (equipmentLabel(member) || "装備なし") + " ／ スキル" + L.memberSkillLevel(member) +
         "・コア" + (member.coreSkill ?? 7);
     }));
     header.push("DB " + DS.meta().data_version + " ／ コピー日時 " + new Date().toISOString());
@@ -1733,8 +1739,17 @@ window.ZZZParty = (function () {
       } else if (field === "potentialStage") {
         m.potentialStage = el.value === "" ? null : Number(el.value);
       } else if (field === "skillLevel") {
-        var sv = parseInt(el.value, 10);
-        m.skillLevel = isNaN(sv) ? 12 : Math.min(16, Math.max(1, sv));
+        if (el.value === "auto") {
+          delete m.skillLevel;
+          m.skillLevelMode = "auto";
+        } else if (/^([1-9]|1[0-6])$/.test(el.value)) {
+          m.skillLevel = Number(el.value);
+          m.skillLevelMode = "manual";
+        } else {
+          window.ZZZApp.showNotice("スキルレベルが不正です。");
+          render();
+          return;
+        }
       } else if (field === "coreSkill") {
         var cv = parseInt(el.value, 10);
         m.coreSkill = isNaN(cv) ? 7 : Math.min(7, Math.max(1, cv));
@@ -1792,6 +1807,10 @@ window.ZZZParty = (function () {
         var field = el.dataset.rankField;
         var member = state().party[memberIndex];
         var value = Number(el.value);
+        if (field === "mindscape" && !/^[0-6]$/.test(el.value)) {
+          window.ZZZApp.showNotice("心象映画は M0〜6 を選択してください。");
+          return;
+        }
         if (member[field] === value) return;
         member[field] = value;
         update();
@@ -1804,7 +1823,7 @@ window.ZZZParty = (function () {
         var i = Number(el.getAttribute("data-clear-member"));
         clearMemberReferences(i);
         state().party[i] = { agent: "", mindscape: 0, engine: "", refinement: 1,
-                             skillLevel: 12, coreSkill: 7, discs: [], potential: "",
+                             coreSkill: 7, discs: [], potential: "",
                              potentialStage: null,
                              statInputs: L.emptyStatInputs() };
         update();

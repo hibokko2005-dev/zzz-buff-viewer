@@ -9,7 +9,7 @@ window.ZZZApp = (function () {
 
   function defaultMember() {
     var m = { agent: "", mindscape: 0, engine: "", refinement: 1,
-             skillLevel: 12, coreSkill: 7, discs: [],
+             coreSkill: 7, discs: [],
 
 
              potential: "",
@@ -54,6 +54,13 @@ window.ZZZApp = (function () {
     };
   }
 
+
+  function validParty(data) {
+    return Array.isArray(data?.party) && data.party.length >= 1 && data.party.length <= 3 &&
+      Array.from(data.party).every(m => m && typeof m === "object" && !Array.isArray(m) &&
+        window.ZZZLogic.memberSkillLevel(m) !== null);
+  }
+
   function normalizeState(parsed) {
     var d = defaultState();
     if (!parsed || typeof parsed !== "object") return d;
@@ -68,7 +75,11 @@ window.ZZZApp = (function () {
           if (m[k] !== undefined) dm[k] = m[k];
         });
       }
+      if (Object.hasOwn(m, "skillLevel")) dm.skillLevel = m.skillLevel;
+      if (Object.hasOwn(m, "skillLevelMode")) dm.skillLevelMode = m.skillLevelMode;
       if (dm.potential !== "released" && dm.potential !== "not_released") dm.potential = "";
+      if (Object.hasOwn(m, "skillLevel")) dm.skillLevel = m.skillLevel;
+      if (Object.hasOwn(m, "skillLevelMode")) dm.skillLevelMode = m.skillLevelMode;
       if (dm.potential !== "released" || !Number.isInteger(dm.potentialStage) ||
           dm.potentialStage < 1 || dm.potentialStage > 6) dm.potentialStage = null;
       dm.discs = Array.isArray(dm.discs) ? dm.discs.filter(function (disc) {
@@ -146,24 +157,43 @@ window.ZZZApp = (function () {
   }
 
   var state = defaultState();
+  var storageBlocked = false;
   try {
-    var saved = localStorage.getItem(KEY);
-    if (!saved) saved = localStorage.getItem(KEY_V3); // v3 から移行（値の変換はしない）
-    if (!saved) saved = localStorage.getItem(KEY_V2); // v2 から移行（値の変換はしない）
-    if (saved) state = normalizeState(JSON.parse(saved));
-  } catch (e) { /* 保存データが壊れている場合はデフォルトで開始 */ }
+    const saved = localStorage.getItem(KEY) ?? localStorage.getItem(KEY_V3) ?? localStorage.getItem(KEY_V2);
+    if (saved !== null) {
+      const parsed = JSON.parse(saved);
+      if (!validParty(parsed)) throw new Error("Invalid stored party");
+      state = normalizeState(parsed);
+    }
+  } catch (error) {
+    storageBlocked = true;
+    console.warn("保存データを読み込めないため上書きを停止しました。", error.name);
+  }
 
-  function save() {
+  var committed = JSON.stringify(state);
+  function persist(next) {
+    if (storageBlocked || !validParty(next)) {
+      showNotice("保存データまたは心象・スキルレベルを確認してください。上書きを停止しました。");
+      return false;
+    }
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      const serialized = JSON.stringify(next);
+      localStorage.setItem(KEY, serialized);
+      committed = serialized;
       return true;
-    } catch (e) {
-      showNotice("自動保存に失敗しました。変更はこの画面にのみ残っています。");
+    } catch (error) {
+      showNotice("保存に失敗したため変更を取り消しました。");
       return false;
     }
   }
 
-  function update() {
+  function save() {
+    if (persist(state)) return true;
+    Object.assign(state, JSON.parse(committed));
+    return false;
+  }
+
+  function reconcileSelections(state) {
     var invalidAbloom = state.party.filter(function (member) {
       var key = state.damageSelections[member.agent]?.key;
       return typeof key === "string" && key.startsWith("狂咲:") &&
@@ -177,6 +207,10 @@ window.ZZZApp = (function () {
     });
     if (invalidAbloom.length) showNotice("解放条件を満たさない狂咲の選択を解除しました（" +
       invalidAbloom.map(function (member) { return member.agent; }).join("、") + "）。");
+  }
+
+  function update() {
+    reconcileSelections(state);
     var saved = save();
     window.ZZZParty.render();
     return saved;
@@ -206,9 +240,13 @@ window.ZZZApp = (function () {
   function loadParties() {
     try {
       var raw = localStorage.getItem(PARTIES_KEY);
-      var obj = raw ? JSON.parse(raw) : {};
-      return obj && typeof obj === "object" ? obj : {};
-    } catch (e) { return {}; }
+      var obj = raw === null ? {} : JSON.parse(raw);
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("Invalid presets");
+      return obj;
+    } catch (error) {
+      showNotice("保存編成を読み込めません。上書きしません。");
+      return null;
+    }
   }
   function storeParties(obj) {
     try {
@@ -229,44 +267,43 @@ window.ZZZApp = (function () {
     }));
   }
   function applyPartySnapshot(snap) {
+    if (!validParty(snap)) return false;
     var n = normalizeState({
       party: snap.party, instances: snap.instances || {},
       abilityOverrides: snap.abilityOverrides || {},
       combatConditions: snap.combatConditions || { activeMember: null, stateHolders: {}, selectedTargets: {} },
       specialStates: snap.specialStates || {}, manualEffects: snap.manualEffects || [],
-      enemy: snap.enemy, catalog: state.catalog, damageSelections: snap.damageSelections
+      enemy: snap.enemy, catalog: { ...state.catalog }, damageSelections: snap.damageSelections
     });
-    state.party = n.party;
-    state.instances = n.instances;
-    state.abilityOverrides = n.abilityOverrides;
-    state.combatConditions = n.combatConditions;
-    state.specialStates = n.specialStates;
-    state.manualEffects = n.manualEffects;
-    state.enemy = n.enemy;
-    state.damageSelections = n.damageSelections;
+    n.display = state.display;
 
     if (typeof snap.attackChoice === "string" && snap.attackChoice.includes("技未指定")) {
-      state.damageSelections = Object.fromEntries(n.party.filter(function (member) {
+      n.damageSelections = Object.fromEntries(n.party.filter(function (member) {
         return !!member.agent;
       }).map(function (member) { return [member.agent, { key: "unselected" }]; }));
     }
-    return update();
+    reconcileSelections(n);
+    if (!persist(n)) return false;
+    Object.assign(state, n);
+    window.ZZZParty.render();
+    return true;
   }
-  function listPartyNames() { return Object.keys(loadParties()).sort(); }
+  function listPartyNames() { return Object.keys(loadParties() || {}).sort(); }
   function saveParty(name) {
-    if (!name) return false;
+    if (!name || !validParty(state)) return false;
     var all = loadParties();
+    if (!all || name === "__proto__") return false;
     all[name] = snapshotParty();
     return storeParties(all);
   }
   function loadParty(name) {
     var all = loadParties();
-    if (!all[name]) return false;
+    if (!all || !Object.hasOwn(all, name)) return false;
     return applyPartySnapshot(all[name]);
   }
   function deleteParty(name) {
     var all = loadParties();
-    if (!all[name]) return false;
+    if (!all || !Object.hasOwn(all, name)) return false;
     delete all[name];
     return storeParties(all);
   }
@@ -286,7 +323,7 @@ window.ZZZApp = (function () {
 
 
     var snap = parsed && parsed.data ? parsed.data : parsed;
-    if ((parsed?.version != null && ![2, 3, STATE_VERSION].includes(parsed.version)) ||
+    if ((parsed?.version != null && ![2, 3, 4, STATE_VERSION].includes(parsed.version)) ||
         (parsed?.format && parsed.format !== "zzz-combat-lab-party")) {
       return { ok: false, error: "対応していない保存形式です" };
     }
@@ -295,11 +332,12 @@ window.ZZZApp = (function () {
     })) {
       return { ok: false, error: "編成データ（party 配列）が見つかりません" };
     }
+    if (!validParty(snap)) return { ok: false, error: "心象・スキルレベルまたは編成が不正です。" };
     if (confirmReplace && !window.confirm("現在の編成を読み込んだJSONで置き換えますか？")) {
       return { ok: false, cancelled: true };
     }
     var saved = applyPartySnapshot(snap);
-    return { ok: true, saved: saved };
+    return saved ? { ok: true, saved: true } : { ok: false, saved: false, error: "編成を保存できませんでした。" };
   }
 
   function fillDatalists() {
@@ -360,6 +398,7 @@ window.ZZZApp = (function () {
         bindTabs();
         window.ZZZParty.render();
         window.ZZZCatalog.render();
+        if (storageBlocked) showNotice("保存データを読み込めません。元の保存値を保護しています。");
       }).catch(function (err) {
         var mismatch = err.message.includes("バージョン不一致");
         status.textContent = mismatch ? err.message + "。集計を停止しました。" :
