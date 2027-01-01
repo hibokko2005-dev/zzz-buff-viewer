@@ -89,6 +89,123 @@ window.ZZZReference = (function () {
     });
   }
 
+
+
+  const ranks = [[30,35,15],[35,40.3,17],[39,45.5,20],[44,50.8,22],[48,56,24]];
+  const fields = ["owner","slot","gear","weaponId","rank","partyGeneration","evaluation"];
+  const integer = n => Number.isSafeInteger(n) && n >= 0;
+  const key = s => typeof s === "string" && s.trim().length > 0;
+  function valid(c) {
+    return c && key(c.owner) && integer(c.slot) && c.slot < 3 && key(c.gear) &&
+      c.weaponId === 14165 && integer(c.rank) && c.rank >= 1 && c.rank <= 5 &&
+      integer(c.partyGeneration) && integer(c.evaluation);
+  }
+
+  function rows(count, rank) {
+    const numeric = integer(count);
+    const row = (active, value) => !numeric ? {status:count, value:null} :
+      active ? {status:"hypothetical", value} : {status:"inactive", value:null};
+    const [ap, general, disorder] = numeric ? ranks[rank-1] : [];
+    return {
+      "W-REQUIEM-AP": {...row(count > 0, numeric ? ap * count : null), count},
+      "W-REQUIEM-DMG": row(count === 3, general),
+      "W-REQUIEM-DISORDER": row(count === 3, disorder)
+    };
+  }
+
+
+
+  function createScenario() {
+    let current;
+    function discard() { current = undefined; }
+    function begin(context) {
+      discard();
+      if (!valid(context)) return null;
+      current = Object.freeze(Object.fromEntries(fields.map(k => [k,context[k]])));
+      return current;
+    }
+    function commit(snapshot, context, input) {
+      const match = current && current === snapshot && valid(context) &&
+        fields.every(k => current[k] === context[k]);
+      discard(); // a stale or malformed attempt cannot resurrect an earlier scenario
+      if (!match) return rows("unknown");
+      const count = input?.ap;
+      if (input && Object.hasOwn(input,"ap") && Object.keys(input).length === 1 &&
+          ((integer(count) && count <= 3) || count === "off" || count === "unknown"))
+        return rows(count,snapshot.rank);
+      return rows("unknown");
+    }
+    return {begin,commit,discard};
+  }
+
+  const weapon = "蜘蛛の遺せる楽章";
+  const equipped = m => !!m.agent && m.engine === weapon;
+  function mountWeapon(host, add, party, slot) {
+    const member = party[slot];
+    const {agent, refinement} = member;
+    const epoch = sections;
+    const scenario = createScenario();
+    const binding = {owner:agent, slot, gear:"14165/" + slot + "/" + generation,
+      weaponId:14165, rank:refinement, partyGeneration:generation, evaluation:generation};
+    const box = add(host,"fieldset","");
+    box.dataset.requiem = slot;
+    const label = (slot+1) + "枠 " + agent + "・" + weapon;
+    const rank = valid(binding) ? "W" + refinement : "改造段階不明";
+    add(box,"legend",label + " " + rank);
+    const note = "固有効果未収録・参考資料あり。装備者の強化特殊で電気ダメージを与えると1技につき1回、最大3重。各30秒独立。4回目・満了・実hitの帰属・参照時点・重複枠・合算は未確定。自動追跡なし。";
+    const source = "GachaBase REL 3.4.0 D/R21395382 音動機14165 rev20966653";
+    add(box,"p",note);
+    add(box,"small",source);
+    const section = {source,lines:[]};
+    sections.push(section);
+    let confirmation;
+    if (refinement === 1) {
+      confirmation = add(add(box,"label","W1であることを確認 "),"input","");
+      confirmation.type = "checkbox";
+      confirmation.autocomplete = "off";
+    }
+    const control = add(add(box,"label","異常マスタリー共通重数（仮定）"),"select","");
+    control.autocomplete = "off";
+    const options = new Map();
+    for (const n of ["unknown","off",0,1,2,3]) {
+      const option = new Option(n === "unknown" ? "不明" : n === "off" ? "OFF" : n+"重",String(n));
+      control.add(option);
+      options.set(option,n);
+    }
+    const result = add(box,"div","");
+    result.setAttribute("aria-live","polite");
+    function live() {
+      return epoch === sections && host.contains(box) && window.ZZZApp.state.party === party &&
+        party[slot] === member && equipped(member) && member.agent === agent && member.refinement === refinement;
+    }
+    section.live = live;
+    function render() {
+      if (!live()) return;
+      control.disabled = !valid(binding) || !!(confirmation && !confirmation.checked);
+      if (control.disabled) control.selectedIndex = 0;
+      const option = control.selectedOptions[0];
+      const ap = options.get(option);
+      const context = {...binding,evaluation:++generation};
+      const values = scenario.commit(scenario.begin(context),context,
+        {ap:!control.disabled && option?.value === String(ap) ? ap : "unknown"});
+      const count = values["W-REQUIEM-AP"].count;
+      const lines = [["AP","異常マスタリー","Pt"],["DMG","一般与ダメージ","%"],["DISORDER","混沌ダメージ","%"]]
+        .map(([id,name,unit]) => {
+          const row = values["W-REQUIEM-"+id];
+          const text = row.status === "hypothetical" ? row.value+unit+"（仮定）" :
+            {off:"OFF",unknown:"不明",inactive:"不成立"}[row.status];
+          return name + (id === "AP" ? "" : "（3重時）") + " " + text;
+        });
+      const state = integer(count) ? count+"重" : count === "off" ? "OFF" : "不明";
+      result.replaceChildren();
+      lines.forEach(line => add(result,"p",line));
+      section.lines = [label+" "+rank+" "+state,note,...lines];
+    }
+    control.onchange = render;
+    if (confirmation) confirmation.onchange = render;
+    render();
+  }
+
   let generation = 0;
   let sections = [];
   function reset(party) {
@@ -96,7 +213,7 @@ window.ZZZReference = (function () {
     sections = [];
     const host = document.getElementById("reference-only");
     host.replaceChildren();
-    host.hidden = !party.some(m => Object.hasOwn(sources,m.agent));
+    host.hidden = !party.some(m => equipped(m) || Object.hasOwn(sources,m.agent));
     if (host.hidden) return;
     function add(parent, tag, text) {
       const node = document.createElement(tag);
@@ -107,6 +224,7 @@ window.ZZZReference = (function () {
     add(host,"summary",title);
     add(host,"p",disclaimer + " 詳細設定で解放状況を指定してください。ここでの選択は保存されません。");
     party.forEach((m,provider) => {
+      if (equipped(m)) mountWeapon(host,add,party,provider);
       if (!Object.hasOwn(sources,m.agent)) return;
       const box = add(host,"fieldset","");
       box.dataset.reference = provider;
@@ -171,7 +289,8 @@ window.ZZZReference = (function () {
   }
 
   function appendix() {
-    return sections.length ? "\n\n" + [title,disclaimer,...sections.flatMap(s=>[...s.lines,s.source])].join("\n") : "";
+    return sections.length ? "\n\n" + [title,disclaimer,...sections.filter(s=>!s.live || s.live()).flatMap(s=>[...s.lines,s.source])].join("\n") : "";
   }
+  if (typeof module !== "undefined" && module.exports) module.exports = {createScenario};
   return {reset,appendix,evaluate};
 })();
