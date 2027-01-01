@@ -3394,13 +3394,19 @@ window.ZZZLogic = (function () {
       if (!attack.anomaly && /への追加攻撃$/.test(group.scope || "")) {
         match = attack.type === "追加攻撃" ? null : false;
       }
-      if (match === false) return;
+
+      var clm5ThirdSlash = match === false && !attack.anomaly && !attack.variant &&
+        category === "dmg_scoped" && group.unit === "ratio" &&
+        attack.type === "通常攻撃" && attack.name === "血の誓約・鍛星 3段目連続斬撃" &&
+        group.scope?.split("／").includes("通常攻撃:血の誓約・鍛星 3段目");
+      if (match === false && !clm5ThirdSlash) return;
       group.items.forEach(function (item) {
+        if (clm5ThirdSlash && item.effect_id !== "CLM-5") return;
         if (!(item.counted || (allStats && item.separate)) || seen.has(item.instanceId)) return;
         var decision = attack.anomaly ? anomalyApplicability(group, item, attack) : null;
         if (attack.anomaly && resistanceKind && !category.startsWith("res_ignore:") &&
             isGeneralBuffScope(group.scope)) decision = { status: "applicable" };
-        var scopeMatch = match;
+        var scopeMatch = clm5ThirdSlash ? true : match;
         if (!attack.anomaly && ["ZAM-2", "ZAM-7"].includes(item.effect_id)) {
           if (item.effect_id === "ZAM-7" && attack.silverStarSourceActive === false) return;
           scopeMatch = attack.type !== "追加攻撃" || attack.silverStar === false ? false :
