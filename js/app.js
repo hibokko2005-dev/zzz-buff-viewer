@@ -61,6 +61,17 @@ window.ZZZApp = (function () {
         window.ZZZLogic.memberSkillLevel(m) !== null);
   }
 
+  var transientOutputs = new Set(["REL21395382/1201/thunder", "REL21395382/1201/zanshin",
+    "REL21395382/1201/flowers"]);
+
+  function persistentSelections(map) {
+    if (!map || typeof map !== "object" || Array.isArray(map)) return map;
+    var entries = Object.entries(map).filter(function (entry) {
+      return !transientOutputs.has(entry[1]?.key) && !transientOutputs.has(entry[1]);
+    });
+    return entries.length === Object.keys(map).length ? map : Object.fromEntries(entries);
+  }
+
   function normalizeState(parsed) {
     var d = defaultState();
     if (!parsed || typeof parsed !== "object") return d;
@@ -139,6 +150,7 @@ window.ZZZApp = (function () {
     if (!d.damageSelections || typeof d.damageSelections !== "object" || Array.isArray(d.damageSelections)) {
       d.damageSelections = {};
     }
+    d.damageSelections = persistentSelections(d.damageSelections);
     var silverStarKey = window.ZZZLogic.SILVER_STAR_ATTACK_KEY;
     var hasSilverStarProvider = d.party.some(function (member) { return member.agent === "0号・アンビー"; });
     Object.entries(d.damageSelections).forEach(function (entry) {
@@ -159,11 +171,17 @@ window.ZZZApp = (function () {
   var state = defaultState();
   var storageBlocked = false;
   try {
-    const saved = localStorage.getItem(KEY) ?? localStorage.getItem(KEY_V3) ?? localStorage.getItem(KEY_V2);
+    const storedKey = [KEY, KEY_V3, KEY_V2].find(k => localStorage.getItem(k) != null);
+    const saved = storedKey ? localStorage.getItem(storedKey) : null;
     if (saved !== null) {
       const parsed = JSON.parse(saved);
       if (!validParty(parsed)) throw new Error("Invalid stored party");
+      var clean = persistentSelections(parsed.damageSelections);
+
+      var repaired = clean === parsed.damageSelections ? null :
+        JSON.stringify(Object.assign({}, parsed, { damageSelections: clean }));
       state = normalizeState(parsed);
+      if (repaired !== null) localStorage.setItem(storedKey, repaired);
     }
   } catch (error) {
     storageBlocked = true;
@@ -177,8 +195,10 @@ window.ZZZApp = (function () {
       return false;
     }
     try {
-      const serialized = JSON.stringify(next);
+      const selections = persistentSelections(next.damageSelections);
+      const serialized = JSON.stringify(Object.assign({}, next, { damageSelections: selections }));
       localStorage.setItem(KEY, serialized);
+      next.damageSelections = selections;
       committed = serialized;
       return true;
     } catch (error) {
@@ -250,6 +270,9 @@ window.ZZZApp = (function () {
   }
   function storeParties(obj) {
     try {
+      Object.values(obj).forEach(function (preset) {
+        if (preset?.damageSelections) preset.damageSelections = persistentSelections(preset.damageSelections);
+      });
       localStorage.setItem(PARTIES_KEY, JSON.stringify(obj));
       return true;
     } catch (e) {
@@ -263,7 +286,7 @@ window.ZZZApp = (function () {
       abilityOverrides: state.abilityOverrides,
       combatConditions: state.combatConditions,
       specialStates: state.specialStates, manualEffects: state.manualEffects,
-      enemy: state.enemy, damageSelections: state.damageSelections
+      enemy: state.enemy, damageSelections: persistentSelections(state.damageSelections)
     }));
   }
   function applyPartySnapshot(snap) {
@@ -284,6 +307,7 @@ window.ZZZApp = (function () {
     }
     reconcileSelections(n);
     if (!persist(n)) return false;
+    window.ZZZParty.invalidateHrSelection?.();
     Object.assign(state, n);
     window.ZZZParty.render();
     return true;

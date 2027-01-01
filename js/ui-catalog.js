@@ -61,6 +61,13 @@ window.ZZZCatalog = (function () {
     });
   }
 
+  function catalogCard(effect, options) {
+    var evidence = L.hrEvidence(effect.effect_id);
+    if (!evidence) return UI.renderEffectCard(effect, options);
+    return '<article class="effect-card"><strong>' + esc(effect.effect_name) + '</strong><p>' +
+      esc(effect.effect_id + " ／ 覚醒I〜VI ／ " + evidence) + '</p></article>';
+  }
+
   function renderResults() {
     var wrap = document.getElementById("cat-results");
     var c = cat();
@@ -82,13 +89,13 @@ window.ZZZCatalog = (function () {
       var aux = list.filter(function (e) { return L.isAuxiliaryEffect(e); });
       if (main.length) {
         html += '<div class="card-list">' + main.map(function (e) {
-          return UI.renderEffectCard(e, { values: DS.getEffectValues(e.effect_id), ctx: ctx });
+          return catalogCard(e, { values: DS.getEffectValues(e.effect_id), ctx: ctx });
         }).join("") + "</div>";
       }
       if (aux.length) {
         html += '<details class="phase5-details"><summary>その他の効果 ' + aux.length + '件</summary>' +
           '<div class="card-list">' + aux.map(function (e) {
-            return UI.renderEffectCard(e, { values: DS.getEffectValues(e.effect_id), ctx: ctx });
+            return catalogCard(e, { values: DS.getEffectValues(e.effect_id), ctx: ctx });
           }).join("") + "</div></details>";
       }
     }
@@ -243,7 +250,7 @@ window.ZZZCatalog = (function () {
       var rows = Array.from(owners, function (entry) {
         var cards = entry[1].map(function (effect) {
           return '<div data-reverse-effect="' + esc(effect.effect_id) + '">' +
-            UI.renderEffectCard(effect, { values: DS.getEffectValues(effect.effect_id),
+            catalogCard(effect, { values: DS.getEffectValues(effect.effect_id),
               ctx: { refinement: 1, skillLevel: 12, coreSkill: 7 }, reverse: true }) + '</div>';
         }).join("");
         return '<details class="reverse-owner"><summary>' + esc(DS.displayName(kind[0], entry[0])) +
@@ -276,32 +283,40 @@ window.ZZZCatalog = (function () {
   }
 
   function bind() {
-    var c = cat();
+
     document.getElementById("cat-candidate-category").addEventListener("change", renderCandidates);
     document.getElementById("cat-type").addEventListener("change", function (ev) {
+      var c = cat();
       c.ownerType = ev.target.value; c.sourceType = "";
       c.owner = ownerNames(c.ownerType)[0] || "";
       window.ZZZApp.save(); render();
     });
     document.getElementById("cat-owner").addEventListener("change", function (ev) {
+      var c = cat();
       c.owner = ev.target.value; c.sourceType = "";
       window.ZZZApp.save(); render();
     });
     document.getElementById("cat-source-type").addEventListener("change", function (ev) {
+      var c = cat();
       c.sourceType = ev.target.value; window.ZZZApp.save(); renderResults();
     });
     document.getElementById("cat-query").addEventListener("input", function (ev) {
+      var c = cat();
       c.query = ev.target.value; window.ZZZApp.save(); renderResults();
     });
     document.getElementById("cat-refinement").addEventListener("change", function (ev) {
+      var c = cat();
       c.refinement = Number(ev.target.value); window.ZZZApp.save(); renderResults();
     });
     document.getElementById("cat-show-excluded").addEventListener("change", function (ev) {
+      var c = cat();
       c.showExcluded = ev.target.checked; window.ZZZApp.save(); renderResults();
     });
     document.getElementById("cat-show-conditions").addEventListener("change", function (ev) {
+      var c = cat();
       c.showConditions = ev.target.checked; window.ZZZApp.save(); renderResults();
     });
+    var c = cat();
 
     document.getElementById("cat-query").value = c.query || "";
     var ref = document.getElementById("cat-refinement");
